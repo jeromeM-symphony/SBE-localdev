@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# sym — wrapper script. Symlink or copy this to a directory on your PATH.
+REAL_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+exec python3 "$REAL_DIR/sym.py" "$@"

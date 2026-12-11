@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Renamed to sym — this file is kept for compatibility only.
+REAL_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+exec python3 "$REAL_DIR/sym.py" "$@"

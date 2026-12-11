@@ -1,0 +1,87 @@
+
+services:
+  redis:
+    # GCP Redis Cluster are stuck to Redis 7
+    image: redis:7
+    container_name: redis
+    restart: always
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 30s
+      start_interval: 2s
+      start_period: 10s
+      timeout: 2s
+      retries: 3
+
+  mongodb:
+    image: mongo:8
+    container_name: mongodb
+    restart: always
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: example
+    ports:
+      - "127.0.0.1:27017:27017"
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --host \"$$(hostname -i)\" --quiet --eval 'db.adminCommand({ping:1}).ok' | grep -q 1"]
+      interval: 30s
+      start_interval: 2s
+      start_period: 120s
+      timeout: 5s
+      retries: 3
+    volumes:
+      - ./mongodb/data:/opt/symphony/data:ro
+      # Create the admin accounts
+      - ./mongodb/scripts/01-createMtcDB.js:/docker-entrypoint-initdb.d/01-createMtcDB.js:ro
+      # Restore database data
+      - ./mongodb/scripts/02-restore.sh:/docker-entrypoint-initdb.d/02-restore.sh:ro
+
+  bigtable:
+    image: google/cloud-sdk:emulators
+    container_name: bigtable
+    platform: linux/amd64
+    restart: always
+    ports:
+      - "127.0.0.1:9986:8086"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/8086"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+      start_period: 5s
+    command: [ "/bin/bash", "-c", "gcloud beta emulators bigtable start --project=sym-gke-emul-data-01 --host-port='0.0.0.0:8086'"]
+
+  pubsub:
+    image: google/cloud-sdk:emulators
+    container_name: pubsub
+    platform: linux/amd64
+    restart: always
+    ports:
+      - "127.0.0.1:9985:8085"
+    healthcheck:
+      test: ["CMD", "bash", "-c", ": > /dev/tcp/127.0.0.1/8085"]
+      interval: 30s
+      start_interval: 2s
+      start_period: 60s
+      timeout: 2s
+      retries: 3
+    command: [ "/bin/bash", "-c", "gcloud beta emulators pubsub start --project=sym-gke-emul-data-01 --host-port='0.0.0.0:8085'"]
+
+  gcloud-emulators-init:
+    image: python:3.12-slim
+    restart: "no"
+    depends_on:
+      bigtable: { condition: service_healthy }
+      pubsub:   { condition: service_healthy }
+    environment:
+      BIGTABLE_EMULATOR_HOST: bigtable:8086
+      PUBSUB_EMULATOR_HOST: pubsub:8085
+    volumes:
+      - ./bigtable/scripts:/scripts/bigtable:ro
+      - ./pubsub/scripts:/scripts/pubsub:ro
+    command: >
+      bash -c "pip install -q google-cloud-bigtable google-cloud-pubsub &&
+               python /scripts/bigtable/setup_bigtable.py &&
+               python /scripts/pubsub/setup_pubsub.py --host pubsub:8085"

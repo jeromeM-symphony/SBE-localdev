@@ -1,0 +1,1 @@
+mongorestore --host 127.0.0.1 -u root -p example --authenticationDatabase admin --gzip --nsInclude 'mtc.*' /opt/symphony/data
